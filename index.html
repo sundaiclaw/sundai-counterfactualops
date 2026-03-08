@@ -1,0 +1,93 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>CounterfactualOps</title>
+  <style>
+    body{font-family:system-ui;max-width:980px;margin:20px auto;padding:0 14px;background:#0b1020;color:#e8eeff}
+    textarea,input{width:100%;background:#111938;color:#e8eeff;border:1px solid #2b3d76;border-radius:8px;padding:10px}
+    textarea{min-height:120px}
+    button{margin-top:10px;background:#5d85ff;color:#fff;border:0;padding:10px 14px;border-radius:8px;font-weight:700}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .card{margin-top:12px;padding:12px;border:1px solid #2b3d76;border-radius:10px;background:#10182e;white-space:pre-wrap}
+  </style>
+</head>
+<body>
+  <h1>CounterfactualOps</h1>
+  <p>Stress-test an agent rollout with AI-generated failure counterfactuals and mitigations.</p>
+
+  <div class="grid">
+    <div>
+      <label>Compute Community API Key</label>
+      <input id="apiKey" type="password" placeholder="cc_..."/>
+    </div>
+    <div>
+      <label>Model</label>
+      <input id="model" value="MiniMaxAI/MiniMax-M2.5"/>
+    </div>
+  </div>
+
+  <label style="display:block;margin-top:10px">Planned rollout / decision</label>
+  <textarea id="decision" placeholder="Example: Enable autonomous refund agent across all regions without manual approval."></textarea>
+
+  <label style="display:block;margin-top:10px">Constraints / context</label>
+  <textarea id="context" placeholder="Example: No rollback window, no audit logging, weekend launch."></textarea>
+
+  <button id="runBtn">Generate Counterfactuals</button>
+
+  <div class="card" id="out">Output will appear here.</div>
+
+<script>
+const BASE_URL = "https://computecommunity.com/sundai-server/v1";
+const out = document.getElementById('out');
+const apiKeyInput = document.getElementById('apiKey');
+const modelInput = document.getElementById('model');
+const decisionInput = document.getElementById('decision');
+const contextInput = document.getElementById('context');
+
+apiKeyInput.value = localStorage.getItem('cc_api_key') || '';
+
+async function chat(apiKey, model, messages, retries=3){
+  for(let attempt=0; attempt<retries; attempt++){
+    const resp = await fetch(`${BASE_URL}/chat/completions`, {
+      method:'POST',
+      headers:{'Authorization':`Bearer ${apiKey}`,'Content-Type':'application/json'},
+      body: JSON.stringify({model, messages})
+    });
+    if(resp.status===500 && attempt<retries-1){
+      await new Promise(r=>setTimeout(r,5000));
+      continue;
+    }
+    if(!resp.ok){
+      const txt = await resp.text();
+      throw new Error(`API ${resp.status}: ${txt.slice(0,400)}`);
+    }
+    const data = await resp.json();
+    return data.choices?.[0]?.message?.content || '(empty response)';
+  }
+}
+
+document.getElementById('runBtn').onclick = async () => {
+  const apiKey = apiKeyInput.value.trim();
+  const model = modelInput.value.trim() || 'MiniMaxAI/MiniMax-M2.5';
+  const decision = decisionInput.value.trim();
+  const context = contextInput.value.trim();
+  if(!apiKey){ out.textContent='Please enter API key.'; return; }
+  if(!decision){ out.textContent='Please enter planned rollout/decision.'; return; }
+
+  localStorage.setItem('cc_api_key', apiKey);
+  out.textContent = 'Thinking...';
+
+  const prompt = `You are an AI risk architect.\nGiven a planned rollout and context, produce:\n1) Top 3 counterfactual failure scenarios\n2) Early warning signals for each\n3) Concrete mitigations\n4) One go/no-go recommendation.\n\nDecision:\n${decision}\n\nContext:\n${context}\n\nBe concise and operational.`;
+
+  try {
+    const reply = await chat(apiKey, model, [{role:'user', content: prompt}]);
+    out.textContent = reply;
+  } catch (e) {
+    out.textContent = `Error: ${e.message}`;
+  }
+};
+</script>
+</body>
+</html>
