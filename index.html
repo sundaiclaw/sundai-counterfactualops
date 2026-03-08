@@ -17,16 +17,6 @@
   <h1>CounterfactualOps</h1>
   <p>Stress-test an agent rollout with AI-generated failure counterfactuals and mitigations.</p>
 
-  <div class="grid">
-    <div>
-      <label>Compute Community API Key</label>
-      <input id="apiKey" type="password" placeholder="cc_..."/>
-    </div>
-    <div>
-      <label>Model</label>
-      <input id="model" value="MiniMaxAI/MiniMax-M2.5"/>
-    </div>
-  </div>
 
   <label style="display:block;margin-top:10px">Planned rollout / decision</label>
   <textarea id="decision" placeholder="Example: Enable autonomous refund agent across all regions without manual approval."></textarea>
@@ -39,51 +29,27 @@
   <div class="card" id="out">Output will appear here.</div>
 
 <script>
-const BASE_URL = "https://computecommunity.com/sundai-server/v1";
 const out = document.getElementById('out');
-const apiKeyInput = document.getElementById('apiKey');
-const modelInput = document.getElementById('model');
 const decisionInput = document.getElementById('decision');
 const contextInput = document.getElementById('context');
 
-apiKeyInput.value = localStorage.getItem('cc_api_key') || '';
-
-async function chat(apiKey, model, messages, retries=3){
-  for(let attempt=0; attempt<retries; attempt++){
-    const resp = await fetch(`${BASE_URL}/chat/completions`, {
-      method:'POST',
-      headers:{'Authorization':`Bearer ${apiKey}`,'Content-Type':'application/json'},
-      body: JSON.stringify({model, messages})
-    });
-    if(resp.status===500 && attempt<retries-1){
-      await new Promise(r=>setTimeout(r,5000));
-      continue;
-    }
-    if(!resp.ok){
-      const txt = await resp.text();
-      throw new Error(`API ${resp.status}: ${txt.slice(0,400)}`);
-    }
-    const data = await resp.json();
-    return data.choices?.[0]?.message?.content || '(empty response)';
-  }
-}
 
 document.getElementById('runBtn').onclick = async () => {
-  const apiKey = apiKeyInput.value.trim();
-  const model = modelInput.value.trim() || 'MiniMaxAI/MiniMax-M2.5';
   const decision = decisionInput.value.trim();
   const context = contextInput.value.trim();
-  if(!apiKey){ out.textContent='Please enter API key.'; return; }
   if(!decision){ out.textContent='Please enter planned rollout/decision.'; return; }
 
-  localStorage.setItem('cc_api_key', apiKey);
   out.textContent = 'Thinking...';
 
-  const prompt = `You are an AI risk architect.\nGiven a planned rollout and context, produce:\n1) Top 3 counterfactual failure scenarios\n2) Early warning signals for each\n3) Concrete mitigations\n4) One go/no-go recommendation.\n\nDecision:\n${decision}\n\nContext:\n${context}\n\nBe concise and operational.`;
-
   try {
-    const reply = await chat(apiKey, model, [{role:'user', content: prompt}]);
-    out.textContent = reply;
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, context })
+    });
+    const data = await resp.json();
+    if(!resp.ok) throw new Error(data.error || 'request failed');
+    out.textContent = data.content || '(empty response)';
   } catch (e) {
     out.textContent = `Error: ${e.message}`;
   }
